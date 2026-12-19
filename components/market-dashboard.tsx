@@ -220,8 +220,8 @@ export function MarketDashboard() {
     clearDrag(); moveItem(source, id, side);
   }
 
-  // Touch drags start only on the grip so the rest of the strip can still scroll.
-  function dragPinHandle(event: PointerEvent<HTMLButtonElement>) {
+  // Restrict touch sorting to the price so the rest of the strip stays scrollable.
+  function dragPinnedPrice(event: PointerEvent<HTMLParagraphElement>) {
     if (event.pointerType === "mouse" || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-pin-id]");
     const id = target?.dataset.pinId;
@@ -270,6 +270,7 @@ export function MarketDashboard() {
   function quoteCard(item: Instrument, inSidebar = false) {
     const quote = quoteFor(item);
     const cached = isCached(item);
+    const canDragPrice = inSidebar && pinned.length > 1;
     return <>
       <div className="flex items-start justify-between gap-1">
         <a href={binanceMarketUrl(item)} target="_blank" rel="noopener noreferrer" draggable={false} aria-label={`在 Binance 打开 ${item.symbol} ${MARKET_LABELS[item.kind]}（新标签页）`} className="inline-flex min-w-0 items-baseline gap-1 rounded text-sm font-medium hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
@@ -282,7 +283,16 @@ export function MarketDashboard() {
         </div>
       </div>
       <div className={`flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 ${inSidebar ? "mt-1" : "mt-2"}`}>
-        <p className={`min-w-0 truncate leading-tight font-medium tracking-tight tabular-nums ${inSidebar ? "text-xl" : "text-base @min-[11rem]:text-2xl"}`} title={`${number(quote?.price)} USDT`}>{number(quote?.price)}</p>
+        <p className={`min-w-0 truncate leading-tight font-medium tracking-tight tabular-nums ${inSidebar ? "text-xl" : "text-base @min-[11rem]:text-2xl"} ${canDragPrice ? "touch-none" : ""}`}
+          title={`${number(quote?.price)} USDT`}
+          onPointerDown={(event) => {
+            if (!canDragPrice || event.pointerType === "mouse" || !event.isPrimary) return;
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            beginDrag(item.id);
+          }}
+          onPointerMove={canDragPrice ? dragPinnedPrice : undefined} onPointerUp={canDragPrice ? dragPinnedPrice : undefined}
+          onLostPointerCapture={canDragPrice ? clearDrag : undefined}>{number(quote?.price)}</p>
         <span title="24h 涨跌幅" aria-label={`24 小时涨跌 ${quote ? percent(quote.change) : "暂无数据"}`} className={`shrink-0 text-xs font-medium tabular-nums ${tone(quote?.change)}`}>{quote ? percent(quote.change) : "—"}</span>
         {cached && !highs[item.id]?.snapshot && <span className="text-[10px] text-amber-600 dark:text-amber-400">价格缓存</span>}
       </div>
@@ -390,30 +400,18 @@ export function MarketDashboard() {
         </div>
         {pinned.length ? <ul className="flex min-h-0 divide-x overflow-x-auto lg:block lg:divide-x-0 lg:divide-y lg:overflow-y-auto">
           {pinned.map((item) => <li key={item.id} data-pin-id={item.id} draggable={pinned.length > 1}
-            title={`${item.symbol} · ${MARKET_LABELS[item.kind]}${pinned.length > 1 ? " · 拖动排序" : ""}`}
+            title={`${item.symbol} · ${MARKET_LABELS[item.kind]}${pinned.length > 1 ? " · 拖动排序，或按 Alt + 方向键移动" : ""}`}
             onDragStart={(event) => startItemDrag(event, item.id)}
             onDragOver={(event) => dragOverItem(event, item.id)}
             onDragLeave={(event) => leaveItemDrag(event, item.id)}
             onDrop={(event) => dropItem(event, item.id)}
             onDragEnd={clearDrag}
-            className={`@container relative w-56 shrink-0 select-none py-3 pr-3 pl-6 hover:bg-muted/40 lg:w-full lg:py-4 ${pinned.length > 1 ? "cursor-grab active:cursor-grabbing" : ""} ${draggingId === item.id ? "opacity-40" : ""} ${dropTarget?.id === item.id ? dropTarget.side === "before" ? "shadow-[inset_2px_0_0_var(--primary)] lg:shadow-[inset_0_2px_0_var(--primary)]" : "shadow-[inset_-2px_0_0_var(--primary)] lg:shadow-[inset_0_-2px_0_var(--primary)]" : ""}`}>
-            {pinned.length > 1 && <button type="button" data-market-drag-handle draggable
-              aria-label={`调整固定行情 ${item.base} ${MARKET_LABELS[item.kind]}顺序`} title="拖动排序，或按方向键移动"
-              className="absolute inset-y-0 left-0 flex w-6 touch-none cursor-grab items-center justify-center text-muted-foreground/60 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary active:cursor-grabbing"
-              onKeyDown={(event) => {
-                if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
-                event.preventDefault();
-                moveWithKeyboard(item.id, event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1);
-              }}
-              onPointerDown={(event) => {
-                if (event.pointerType === "mouse" || !event.isPrimary) return;
-                event.preventDefault();
-                event.currentTarget.setPointerCapture(event.pointerId);
-                beginDrag(item.id);
-              }}
-              onPointerMove={dragPinHandle} onPointerUp={dragPinHandle} onLostPointerCapture={clearDrag}>
-              <GripVertical className="size-3.5" />
-            </button>}
+            onKeyDown={(event) => {
+              if (!event.altKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+              event.preventDefault();
+              moveWithKeyboard(item.id, event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1);
+            }}
+            className={`@container w-56 shrink-0 select-none px-4 py-3 hover:bg-muted/40 lg:w-full lg:py-4 ${pinned.length > 1 ? "cursor-grab active:cursor-grabbing" : ""} ${draggingId === item.id ? "opacity-40" : ""} ${dropTarget?.id === item.id ? dropTarget.side === "before" ? "shadow-[inset_2px_0_0_var(--primary)] lg:shadow-[inset_0_2px_0_var(--primary)]" : "shadow-[inset_-2px_0_0_var(--primary)] lg:shadow-[inset_0_-2px_0_var(--primary)]" : ""}`}>
             {quoteCard(item, true)}
           </li>)}
         </ul> : <p className="p-4 text-xs leading-5 text-muted-foreground">{ready ? "点击 ＋ 固定股票或代币" : "正在读取固定行情"}</p>}
