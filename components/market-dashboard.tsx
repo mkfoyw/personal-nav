@@ -355,7 +355,7 @@ export function MarketDashboard() {
 
   return <div className="page-shell flex min-h-dvh flex-col">
     <a href="#market-main" className="skip-link">跳转到行情</a>
-    <header className="snap-start border-b border-border/70">
+    <header className="border-b border-border/70">
       <div className={`${MARKET_LAYOUT} px-4`}>
         <div className="flex h-20 items-center justify-between gap-2 sm:gap-4 lg:col-start-2">
           <Link href="/" className="flex items-center gap-2 sm:gap-3" aria-label="栖点首页"><span className="brand-symbol"><Compass className="size-5" strokeWidth={1.5} /></span><span className="text-lg font-semibold tracking-[0.14em]">栖点</span><span className="ml-2 hidden text-[10px] tracking-[0.2em] text-muted-foreground sm:inline">YOUR LITTLE CORNER</span></Link>
