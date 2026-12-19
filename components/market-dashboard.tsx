@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent } from "react";
 import Link from "next/link";
-import { ArrowDownUp, Bookmark, ChartNoAxesCombined, Check, CircleAlert, Cloud, Compass, Database, Download, ExternalLink, GripVertical, LayoutGrid, Moon, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Star, Sun, Table2, Tags, Trash2, Upload } from "lucide-react";
+import { ArrowDownUp, Bookmark, ChartNoAxesCombined, Check, CircleAlert, Cloud, Compass, Database, Download, ExternalLink, GripVertical, LayoutGrid, Moon, Pencil, Pin, Plus, RefreshCw, Search, SlidersHorizontal, Star, Sun, Table2, Tags, Trash2, Upload } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -42,7 +42,7 @@ function DrawdownValue({ quote, state, cachedPrice, now, compact = false }: Draw
     ? `最高价 ${number(high)} USDT · ${date ? `${date}（UTC）` : "日期待更新"}`
     : state?.error ? "最高价暂不可用" : "最高价获取中…";
   const text = value === undefined ? history || state?.error ? "—" : compact ? "…" : "加载中…" : percent(Math.round(value * 100) / 100);
-  return <span className={`inline-flex shrink-0 flex-col items-end whitespace-nowrap tabular-nums ${compact ? "text-[10px] leading-5" : ""}`} title={detail} aria-label={`距历史高点回撤 ${text}`}>
+  return <span className={`inline-flex shrink-0 flex-col items-end whitespace-nowrap tabular-nums ${compact ? "leading-5" : ""}`} title={detail} aria-label={`距历史高点回撤 ${text}`}>
     <span className={tone(value)}>{text}</span>
     {(cached || cachedPrice && history || state?.loading && history) && <span className="mt-1 block text-[10px] text-amber-600 dark:text-amber-400">{cached ? "历史缓存" : cachedPrice ? "价格缓存" : "更新中"}</span>}
   </span>;
@@ -257,14 +257,22 @@ export function MarketDashboard() {
     }
     const next = active ? pinnedIds.filter((id) => id !== item.id) : [...pinnedIds, item.id];
     setSettings((previous) => ({ ...previous, pinned: next }));
-    toast.success(active ? `已取消固定 ${item.base}` : `已固定 ${item.base}`);
+    if (!active) {
+      toast.success(`已固定 ${item.base}`);
+      return;
+    }
+    const index = pinnedIds.indexOf(item.id);
+    toast.success(`已取消固定 ${item.base}`, { action: { label: "撤销", onClick: () => setSettings((previous) => {
+      const pinned = marketPins(previous, snapshots.futures?.instruments);
+      if (pinned.includes(item.id) || pinned.length >= 200) return previous;
+      return { ...previous, pinned: pinned.toSpliced(index, 0, item.id) };
+    }) } });
   }
   function pinButton(item: Instrument) {
-    const active = pinnedSet.has(item.id);
-    const label = `${active ? "取消固定" : "固定"} ${item.base} ${MARKET_LABELS[item.kind]}`;
+    const label = `固定 ${item.base} ${MARKET_LABELS[item.kind]}`;
     return <Button size="icon-xs" variant="ghost" title={label} aria-label={label} onClick={() => togglePin(item)}
       className="text-muted-foreground hover:text-primary">
-      {active ? <PinOff /> : <Pin />}
+      <Pin />
     </Button>;
   }
   function quoteCard(item: Instrument, inSidebar = false) {
@@ -272,18 +280,15 @@ export function MarketDashboard() {
     const cached = isCached(item);
     const canDragPrice = inSidebar && pinned.length > 1;
     return <>
-      <div className="flex items-start justify-between gap-1">
-        <a href={binanceMarketUrl(item)} target="_blank" rel="noopener noreferrer" draggable={false} aria-label={`在 Binance 打开 ${item.symbol} ${MARKET_LABELS[item.kind]}（新标签页）`} className="inline-flex min-w-0 items-baseline gap-1 rounded text-sm font-medium hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+      <div className={`flex justify-between gap-1 ${inSidebar ? "items-baseline text-xs" : "items-start text-[10px]"}`}>
+        <a href={binanceMarketUrl(item)} target="_blank" rel="noopener noreferrer" draggable={false} aria-label={`在 Binance 打开 ${item.symbol} ${MARKET_LABELS[item.kind]}（新标签页）`} className={`inline-flex min-w-0 items-baseline gap-1 rounded font-medium hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary ${inSidebar ? "text-base" : "text-sm"}`}>
           <span className="truncate">{item.base}</span>
-          <span className="hidden shrink-0 text-[10px] font-normal text-muted-foreground @min-[11rem]:inline">{inSidebar ? MARKET_LABELS[item.kind] : "/ USDT"}</span>
+          <span className={`hidden shrink-0 font-normal text-muted-foreground @min-[11rem]:inline ${inSidebar ? "text-xs" : "text-[10px]"}`}>{inSidebar ? MARKET_LABELS[item.kind] : "/ USDT"}</span>
         </a>
-        <div className="flex items-center gap-1">
-          <DrawdownValue quote={quote} state={highs[item.id]} cachedPrice={cached} now={now} compact />
-          {inSidebar && pinButton(item)}
-        </div>
+        <DrawdownValue quote={quote} state={highs[item.id]} cachedPrice={cached} now={now} compact />
       </div>
       <div className={`flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 ${inSidebar ? "mt-1" : "mt-2"}`}>
-        <p className={`min-w-0 truncate leading-tight font-medium tracking-tight tabular-nums ${inSidebar ? "text-xl" : "text-base @min-[11rem]:text-2xl"} ${canDragPrice ? "touch-none" : ""}`}
+        <p className={`min-w-0 truncate leading-tight font-medium tracking-tight tabular-nums ${inSidebar ? "text-2xl" : "text-base @min-[11rem]:text-2xl"} ${canDragPrice ? "touch-none" : ""}`}
           title={`${number(quote?.price)} USDT`}
           onPointerDown={(event) => {
             if (!canDragPrice || event.pointerType === "mouse" || !event.isPrimary) return;
@@ -293,7 +298,7 @@ export function MarketDashboard() {
           }}
           onPointerMove={canDragPrice ? dragPinnedPrice : undefined} onPointerUp={canDragPrice ? dragPinnedPrice : undefined}
           onLostPointerCapture={canDragPrice ? clearDrag : undefined}>{number(quote?.price)}</p>
-        <span title="24h 涨跌幅" aria-label={`24 小时涨跌 ${quote ? percent(quote.change) : "暂无数据"}`} className={`shrink-0 text-xs font-medium tabular-nums ${tone(quote?.change)}`}>{quote ? percent(quote.change) : "—"}</span>
+        <span title="24h 涨跌幅" aria-label={`24 小时涨跌 ${quote ? percent(quote.change) : "暂无数据"}`} className={`shrink-0 font-medium tabular-nums ${inSidebar ? "text-sm" : "text-xs"} ${tone(quote?.change)}`}>{quote ? percent(quote.change) : "—"}</span>
         {cached && !highs[item.id]?.snapshot && <span className="text-[10px] text-amber-600 dark:text-amber-400">价格缓存</span>}
       </div>
     </>;
@@ -395,8 +400,23 @@ export function MarketDashboard() {
       <aside aria-label="固定行情" className="sticky top-2 z-10 mb-5 min-w-0 self-start overflow-hidden rounded-2xl border bg-card shadow-xs lg:fixed lg:top-1/2 lg:mb-0 lg:flex lg:max-h-[calc(100dvh-2.5rem)] lg:w-64 lg:-translate-y-1/2 lg:flex-col">
         <div className="flex items-center justify-between gap-2 border-b px-4 py-2 lg:py-4">
           <h2 className="flex items-center gap-2 text-sm font-medium"><Pin className="size-4 text-primary" />固定行情</h2>
-          <span className="ml-auto text-[10px] text-muted-foreground">USDT · 24h</span>
-          <Button size="icon-sm" variant="ghost" aria-label="添加固定行情" title="添加固定行情" disabled={!ready} onClick={() => setEditor({ pinOnly: true })}><Plus /></Button>
+          <div className="ml-auto flex items-center">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="icon-sm" variant="ghost" aria-label="管理固定行情" title="管理固定行情" disabled={!pinned.length} className="text-primary"><SlidersHorizontal aria-hidden="true" /></Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52" aria-label="取消固定">
+                <DropdownMenuLabel>选择要取消固定的交易对</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {pinned.map((item) => <DropdownMenuItem key={item.id} onSelect={() => togglePin(item)}
+                  aria-label={`取消固定 ${item.base} ${MARKET_LABELS[item.kind]}`} className="justify-between gap-3 px-2 py-2">
+                  <span className="truncate font-medium">{item.base}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{MARKET_LABELS[item.kind]}</span>
+                </DropdownMenuItem>)}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button size="icon-sm" variant="ghost" aria-label="添加固定行情" title="添加固定行情" disabled={!ready} onClick={() => setEditor({ pinOnly: true })}><Plus /></Button>
+          </div>
         </div>
         {pinned.length ? <ul className="flex min-h-0 divide-x overflow-x-auto lg:block lg:divide-x-0 lg:divide-y lg:overflow-y-auto">
           {pinned.map((item) => <li key={item.id} data-pin-id={item.id} draggable={pinned.length > 1}
