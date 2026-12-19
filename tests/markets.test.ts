@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SETTINGS, mergeMarketSettings, normalizeMarketTags, parseInstruments, parsePoints, parseQuotes, parseSettings, requestMarket } from "../lib/markets";
+import { DEFAULT_SETTINGS, marketPins, mergeMarketSettings, normalizeMarketTags, parseInstruments, parsePoints, parseQuotes, parseSettings, requestMarket } from "../lib/markets";
 
 test("futures classification excludes dated contracts, inactive and non-USDT instruments", () => {
   const symbol = { status: "TRADING", quoteAsset: "USDT", contractType: "TRADIFI_PERPETUAL", symbol: "NVDAUSDT", baseAsset: "NVDA", underlyingType: "EQUITY" };
@@ -117,6 +117,28 @@ test("card view preferences round trip without resetting old backups or local fa
   const restored = mergeMarketSettings(cards, parseSettings({ favorites: ["commodity-perp:XAUUSDT"], displayMode: "table" }));
   assert.equal(restored.displayMode, "table");
   assert.deepEqual(restored.favorites, ["commodity-perp:XAUUSDT", "spot:BTCUSDT"]);
+});
+
+test("pinned quotes default to the four perpetuals independently of the watchlist", () => {
+  assert.deepEqual(marketPins(DEFAULT_SETTINGS), ["stock-perp:QQQUSDT", "stock-perp:SPYUSDT", "stock-perp:SOXLUSDT", "stock-perp:KORUUSDT"]);
+  const legacy = parseSettings({ favorites: ["spot:QQQUSDT", "tradfi-perp:SPYUSDT"] });
+  assert.deepEqual(marketPins(legacy).slice(0, 2), ["stock-perp:QQQUSDT", "tradfi-perp:SPYUSDT"]);
+  assert.equal(marketPins(legacy, [{ id: "tradfi-perp:QQQUSDT", symbol: "QQQUSDT", base: "QQQ", kind: "tradfi-perp" }])[0], "tradfi-perp:QQQUSDT");
+  assert.equal(legacy.pinned, undefined);
+});
+
+test("pins retain distinct markets, order and explicit clearing across backups", () => {
+  const local = parseSettings({ favorites: ["spot:SOLUSDT"], pinned: ["spot:BTCUSDT", "crypto-perp:BTCUSDT", "spot:BTCUSDT"] });
+  assert.deepEqual(marketPins(local), ["spot:BTCUSDT", "crypto-perp:BTCUSDT"]);
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(local))), local);
+  assert.deepEqual(mergeMarketSettings(local, DEFAULT_SETTINGS).pinned, local.pinned);
+  const cleared = mergeMarketSettings(local, parseSettings({ favorites: [], pinned: [] }));
+  assert.deepEqual(marketPins(parseSettings(JSON.parse(JSON.stringify(cleared)))), []);
+  assert.deepEqual(cleared.favorites, local.favorites);
+  assert.deepEqual(marketPins(parseSettings({ favorites: [], pinned: ["spot:测试USDT"] })), ["spot:测试USDT"]);
+  for (const pinned of ["BTC", [null], ["spot:BTCUSDT?bad"], Array(201).fill("spot:BTCUSDT")]) {
+    assert.throws(() => parseSettings({ favorites: [], pinned }));
+  }
 });
 
 test("public requests omit credentials and pause after rate limits", async () => {

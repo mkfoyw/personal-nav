@@ -5,17 +5,30 @@ export type ChartInterval = "5m" | "1h" | "4h" | "1d";
 export interface Instrument { id: string; symbol: string; base: string; kind: MarketKind }
 export interface Quote { symbol: string; price: number; change: number; high: number; low: number; volume: number; time: number }
 export interface Point { time: number; price: number }
-export interface MarketSettings { favorites: string[]; tags: Record<string, string[]>; tagOrder?: string[]; displayMode?: "table" | "cards"; view: MarketView; autoRefresh: boolean }
+export interface MarketSettings { favorites: string[]; pinned?: string[]; tags: Record<string, string[]>; tagOrder?: string[]; displayMode?: "table" | "cards"; view: MarketView; autoRefresh: boolean }
 export interface MarketSnapshot { instruments: Instrument[]; quotes: Record<string, Quote>; fetchedAt: number }
 export interface ChartSnapshot { points: Point[]; fetchedAt: number }
 
 export const MARKET_LABELS: Record<MarketKind, string> = { spot: "加密现货", "crypto-perp": "加密永续", "stock-perp": "股票永续", "commodity-perp": "商品永续", "forex-perp": "外汇永续", "tradfi-perp": "其他 TradFi 永续" };
 const FUTURES_KINDS: Record<string, MarketKind> = { COIN: "crypto-perp", EQUITY: "stock-perp", HK_EQUITY: "stock-perp", KR_EQUITY: "stock-perp", CN_EQUITY: "stock-perp", COMMODITY: "commodity-perp", FX: "forex-perp" };
 export const DEFAULT_SETTINGS: MarketSettings = { favorites: [], tags: {}, view: "watchlist", autoRefresh: true };
+const DEFAULT_PIN_SYMBOLS = ["QQQUSDT", "SPYUSDT", "SOXLUSDT", "KORUUSDT"];
+export function isMarketId(id: unknown): id is string {
+  return typeof id === "string" && /^(spot|crypto-perp|stock-perp|commodity-perp|forex-perp|tradfi-perp):[A-Z0-9_\p{Script=Han}]{2,40}$/u.test(id);
+}
 export const sourceFor = (kind: MarketKind): MarketSource => kind === "spot" ? "spot" : "futures";
 export const binanceMarketUrl = (instrument: Instrument): string => instrument.kind === "spot"
   ? `https://www.binance.com/en/trade/${encodeURIComponent(instrument.base)}_USDT?type=spot`
   : `https://www.binance.com/en/futures/${encodeURIComponent(instrument.symbol)}`;
+
+// Older watchlists have no pin preference. Keep their contract IDs even when offline.
+export function marketPins(settings: MarketSettings, futures: Instrument[] = []): string[] {
+  return settings.pinned ?? DEFAULT_PIN_SYMBOLS.map((symbol) =>
+    settings.favorites.find((id) => !id.startsWith("spot:") && id.endsWith(`:${symbol}`))
+    ?? futures.find((item) => item.symbol === symbol)?.id
+    ?? `stock-perp:${symbol}`
+  );
+}
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("行情数据格式异常");
@@ -79,8 +92,13 @@ export function parseSettings(value: unknown): MarketSettings {
   if (!Array.isArray(item.favorites) || item.favorites.length > 200) throw new Error("自选备份格式不正确");
   // Migrate retired Stocks entries without discarding the remaining watchlist.
   const supported = item.favorites.filter((id) => typeof id !== "string" || !/^stock-spot:[A-Z0-9.-]{1,40}$/.test(id));
-  if (!supported.every((id) => typeof id === "string" && /^(spot|crypto-perp|stock-perp|commodity-perp|forex-perp|tradfi-perp):[A-Z0-9_]{2,40}$/.test(id))) throw new Error("自选备份格式不正确");
-  const favorites = [...new Set(supported as string[])];
+  if (!supported.every(isMarketId)) throw new Error("自选备份格式不正确");
+  const favorites = [...new Set(supported)];
+  let pinned: string[] | undefined;
+  if (item.pinned !== undefined) {
+    if (!Array.isArray(item.pinned) || item.pinned.length > 200 || !item.pinned.every(isMarketId)) throw new Error("固定行情格式不正确");
+    pinned = [...new Set(item.pinned)];
+  }
   const rawTags = item.tags === undefined ? {} : record(item.tags);
   const tags = Object.fromEntries(favorites.map((id) => [id, normalizeMarketTags(rawTags[id] ?? [])]).filter(([, tags]) => tags.length));
   let tagOrder: string[] | undefined;
@@ -89,7 +107,7 @@ export function parseSettings(value: unknown): MarketSettings {
     const available = new Set([...Object.keys(MARKET_LABELS).map((kind) => `market:${kind}`), ...Object.values(tags).flat().map((tag) => `custom:${tag}`)]);
     tagOrder = [...new Set(item.tagOrder as string[])].filter((key) => available.has(key));
   }
-  return { favorites, tags, ...(tagOrder === undefined ? {} : { tagOrder }), ...(item.displayMode === undefined ? {} : { displayMode: item.displayMode === "cards" ? "cards" as const : "table" as const }), view: ["watchlist", ...Object.keys(MARKET_LABELS)].includes(String(item.view)) ? item.view as MarketView : "watchlist", autoRefresh: typeof item.autoRefresh === "boolean" ? item.autoRefresh : true };
+  return { favorites, tags, ...(pinned === undefined ? {} : { pinned }), ...(tagOrder === undefined ? {} : { tagOrder }), ...(item.displayMode === undefined ? {} : { displayMode: item.displayMode === "cards" ? "cards" as const : "table" as const }), view: ["watchlist", ...Object.keys(MARKET_LABELS)].includes(String(item.view)) ? item.view as MarketView : "watchlist", autoRefresh: typeof item.autoRefresh === "boolean" ? item.autoRefresh : true };
 }
 
 export function mergeMarketSettings(current: MarketSettings, incoming: MarketSettings): MarketSettings {
@@ -97,7 +115,7 @@ export function mergeMarketSettings(current: MarketSettings, incoming: MarketSet
   if (favorites.length > 200) throw new Error("合并后超过 200 个自选，请先移除部分条目");
   const tags = Object.fromEntries(favorites.map((id) => [id, normalizeMarketTags([...(current.tags[id] ?? []), ...(incoming.tags[id] ?? [])])]));
   const tagOrder = incoming.tagOrder === undefined && current.tagOrder === undefined ? undefined : [...new Set([...(incoming.tagOrder ?? []), ...(current.tagOrder ?? [])])];
-  return parseSettings({ ...incoming, favorites, tags, displayMode: incoming.displayMode ?? current.displayMode, ...(tagOrder === undefined ? {} : { tagOrder }) });
+  return parseSettings({ ...incoming, favorites, tags, pinned: incoming.pinned ?? current.pinned, displayMode: incoming.displayMode ?? current.displayMode, ...(tagOrder === undefined ? {} : { tagOrder }) });
 }
 
 const ENDPOINTS = { spot: "https://data-api.binance.vision/api/v3", futures: "https://fapi.binance.com/fapi/v1" };
